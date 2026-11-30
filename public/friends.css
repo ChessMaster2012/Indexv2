@@ -18,3 +18,4 @@
 .fr-empty{color:var(--ink-soft);font-size:13px;margin:4px 0}
 .fr-badge{margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;font-weight:900;display:inline-grid;place-items:center}
 .fr-badge[hidden]{display:none}
+.fr-code{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 8px}.fr-code b{font-family:var(--font-display);font-size:24px;letter-spacing:.12em;padding:6px 14px;background:var(--bg);border-radius:12px}

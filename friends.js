@@ -6,8 +6,17 @@ const MAX_FRIENDS = 100, MAX_OUT = 40, MAX_BLOCK = 100;
 function init({ app, dataDir, supabase, findByUsername, byId, isBanned, nameOf, badgeOf }) {
   const FILE = path.join(dataDir, 'friends.json'), TABLE = 'index_library', ROW = 'friends:all';
   let db = {}; // uid -> { f:[], i:[], o:[], b:[] }
-  const seen = new Map(), rate = new Map(); let timer = null;
+  const seen = new Map(), rate = new Map(), codes = new Map(); let timer = null;
+  const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', crypto = require('crypto');
+  const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  function newCode(uid) {
+    const r = rec(uid); if (r.c) codes.delete(r.c);
+    for (let t = 0; t < 20; t++) { const b = crypto.randomBytes(8); let c = ''; for (let i = 0; i < 8; i++) c += ALPHA[b[i] % ALPHA.length]; if (!codes.has(c)) { r.c = c; codes.set(c, uid); return c; } }
+    throw new Error('code');
+  }
+  const codeOf = uid => { const r = rec(uid); if (!r.c || codes.get(r.c) !== uid) { if (r.c && !codes.has(r.c)) codes.set(r.c, uid); else newCode(uid); mark(); } return r.c; };
   const rec = id => db[id] || (db[id] = { f: [], i: [], o: [], b: [] });
+  const reindex = () => Object.keys(db).forEach(k => { const c = db[k] && db[k].c; if (c && !codes.has(c)) codes.set(c, k); else if (c) delete db[k].c; });
   const has = (a, x) => a.indexOf(x) !== -1, del = (a, x) => { const i = a.indexOf(x); if (i !== -1) a.splice(i, 1); };
   function saveFile() { try { if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(FILE + '.tmp', JSON.stringify(db)); fs.renameSync(FILE + '.tmp', FILE); } catch (e) { console.error('friends: save failed:', e.message); } }
   async function flush() {
@@ -17,9 +26,9 @@ function init({ app, dataDir, supabase, findByUsername, byId, isBanned, nameOf, 
   }
   const mark = () => { if (!timer) timer = setTimeout(flush, 3000); };
   (async function load() {
-    try { if (fs.existsSync(FILE)) { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); if (j && typeof j === 'object') db = j; } } catch (e) { console.error('friends: load failed:', e.message); }
+    try { if (fs.existsSync(FILE)) { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); if (j && typeof j === 'object') { db = j; reindex(); } } } catch (e) { console.error('friends: load failed:', e.message); }
     if (supabase && supabase.enabled) {
-      try { const rows = await supabase.request(`${TABLE}?select=id,data&id=eq.${ROW}&limit=1`); const d = rows && rows[0] && rows[0].data && rows[0].data.db; if (d && typeof d === 'object') { Object.keys(d).forEach(k => { if (!db[k]) db[k] = d[k]; }); } }
+      try { const rows = await supabase.request(`${TABLE}?select=id,data&id=eq.${ROW}&limit=1`); const d = rows && rows[0] && rows[0].data && rows[0].data.db; if (d && typeof d === 'object') { Object.keys(d).forEach(k => { if (!db[k]) db[k] = d[k]; }); reindex(); } }
       catch (e) { console.error('friends: supabase load skipped:', e.message); }
     }
   })();
@@ -30,15 +39,17 @@ function init({ app, dataDir, supabase, findByUsername, byId, isBanned, nameOf, 
   async function state(uid) {
     const r = rec(uid), now = Date.now(), L = await Promise.all([list(r.f), list(r.i), list(r.o), list(r.b)]);
     return { ok: true, friends: L[0].map(p => Object.assign(p, { online: now - (seen.get(p.id) || 0) < 120000 })).sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name)),
-      incoming: L[1], outgoing: L[2], blocked: L[3], limits: { friends: MAX_FRIENDS } };
+      incoming: L[1], outgoing: L[2], blocked: L[3], limits: { friends: MAX_FRIENDS }, code: codeOf(uid) };
   }
   const link = (a, b) => { const x = rec(a), y = rec(b); [[x, b], [y, a]].forEach(p => { del(p[0].i, p[1]); del(p[0].o, p[1]); if (!has(p[0].f, p[1])) p[0].f.push(p[1]); }); };
   app.get('/api/friends', async (req, res) => { const u = auth(req, res); if (!u) return; res.json(await state(u.id)); });
   app.get('/api/friends/count', async (req, res) => { const u = auth(req, res); if (!u) return; res.json({ ok: true, incoming: (await list(rec(u.id).i)).length }); });
   const act = {
     async request(u, body) {
-      const name = String(body.username || '').trim().replace(/^@/, ''); if (!name || name.length > 60) return [400, 'Enter a username.'];
-      const t = await findByUsername(name); if (!t || (isBanned && isBanned(t.id))) return [404, 'No student with that username.'];
+      let t;
+      if (body.code != null) { const cid = codes.get(normCode(body.code)); t = cid ? await byId(cid) : null; if (!t || (isBanned && isBanned(t.id))) return [404, 'That friend code or link is not valid anymore.']; }
+      else { const name = String(body.username || '').trim().replace(/^@/, ''); if (!name || name.length > 60) return [400, 'Enter a username.'];
+        t = await findByUsername(name); if (!t || (isBanned && isBanned(t.id))) return [404, 'No student with that username.']; }
       if (t.id === u.id) return [400, "That's you!"];
       const me = rec(u.id), them = rec(t.id);
       if (has(me.f, t.id)) return [400, 'You are already friends.'];
@@ -50,6 +61,7 @@ function init({ app, dataDir, supabase, findByUsername, byId, isBanned, nameOf, 
       if (me.f.length >= MAX_FRIENDS) return [400, 'Your friends list is full.'];
       me.o.push(t.id); them.i.push(u.id); return [200, 'Request sent to ' + nameOf(t) + '.'];
     },
+    async newcode(u) { newCode(u.id); return [200, 'New code made. Your old code and link no longer work.']; },
     accept(u, b) { const id = String(b.id || ''), me = rec(u.id); if (!has(me.i, id)) return [404, 'That request is gone.']; if (me.f.length >= MAX_FRIENDS) return [400, 'Your friends list is full.']; link(u.id, id); return [200, 'Friend added.']; },
     decline(u, b) { const id = String(b.id || ''); del(rec(u.id).i, id); del(rec(id).o, u.id); return [200, 'Request declined.']; },
     cancel(u, b) { const id = String(b.id || ''); del(rec(u.id).o, id); del(rec(id).i, u.id); return [200, 'Request cancelled.']; },
