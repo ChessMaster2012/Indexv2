@@ -199,8 +199,11 @@ function init({ app, dataDir, publicBaseUrl, supabase, visionRead }) {
       const sm = /^([\s\S]*?)\s*\[([^\[\]]+)\]\s*$/.exec(e.summary || ''); const title = (sm ? sm[1] : e.summary || 'Assignment').trim(), cname = (sm ? sm[2] : 'Canvas').trim();
       if (!courses.has(cname)) courses.set(cname, { id: 'f' + crypto.createHash('sha1').update(cname).digest('hex').slice(0, 10), name: cname.slice(0, 120), code: '', term: '', score: null, grade: null, teacher: '' });
       const c = courses.get(cname);
-      assignments.push({ id: m[1], cid: c.id, course: c.name, name: title.slice(0, 160), due: iso(e.start), points: null, types: [], submitted: false, graded: false, score: null, late: false, missing: false, excused: false, locked: false, url: safeUrl(e.url, host), desc: strip(e.description).slice(0, 700) });
+      const cm = /\/courses\/(\d+)/.exec((e.url || '') + ' ' + (e.description || '')) || /course_(\d+)/.exec((e.url || '') + ' ' + (e.description || '')); if (cm && !c.num) c.num = cm[1];
+      assignments.push({ id: m[1], cid: c.id, _cn: cm ? cm[1] : '', _u: safeUrl(e.url, host), course: c.name, name: title.slice(0, 160), due: iso(e.start), points: null, types: [], submitted: false, graded: false, score: null, late: false, missing: false, excused: false, locked: false, url: '', desc: strip(e.description).slice(0, 700) });
     }
+    // Link straight to the assignment page (the feed's own link only opens the calendar)
+    assignments.forEach(a => { const cn = a._cn || (courses.get(a.course) || {}).num; const fb = a._u; delete a._cn; delete a._u; a.url = cn ? 'https://' + host + '/courses/' + cn + '/assignments/' + a.id : fb; });
     return { courses: Array.from(courses.values()).slice(0, MAX_COURSES), assignments: assignments.slice(0, 1500) };
   }
   async function fetchFeed(rec) {
