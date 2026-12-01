@@ -12,7 +12,7 @@ const hotfixTag = '<script src="/indexling-commander-hotfix-v20.js?v=25"></scrip
 const runtimeTag = '<script src="/commander-runtime-v16.js?v=2"></script>';
 const runtimeV17Tag = '<script src="/commander-runtime-v17.js?v=2"></script>';
 const runtimeV18Tag = '<script src="/commander-runtime-v18.js?v=2"></script>';
-const questionBankTag = '<script src="/commander-question-bank.js?v=2"></script>';
+const questionBankTag = '<script src="/commander-question-bank.js?v=3"></script>';
 
 try {
   let html = fs.readFileSync(htmlPath, 'utf8');

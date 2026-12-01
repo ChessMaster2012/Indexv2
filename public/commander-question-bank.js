@@ -253,6 +253,7 @@ function openModal(){
  renderBody();
 }
 function hasValidSelection(g){
+ if(window.GameStudy)return true; /* the shared study gate (game-study.js) owns question sources now; this old popup must never open */
  if(!g||Number(g.commanderQuestionSetupVersion)!==2)return false;
  var source=String(g.commanderQuestionSource||'');
  if(['ai-bank','my-set','public-set','builtin'].indexOf(source)<0)return false;
