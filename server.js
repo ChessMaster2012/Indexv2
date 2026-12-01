@@ -4393,7 +4393,7 @@ require('./leaderboard').init({
   badgeOf: u => MembershipCore.get(membershipTierForUser(u)).badge || ''
 });
 require('./friends').init({
-  app, dataDir: DATA_DIR,
+  app, dataDir: DATA_DIR, table: SUPABASE_TABLE,
   supabase: { get enabled(){ return SUPABASE_ENABLED; }, request: supabaseRequest },
   findByUsername: async n => { const k=normalizeUsername(n); let u=usersByUsername.get(k)||null; if(!u&&SUPABASE_ENABLED){ try{ const row=await dbFindUserByUsername(k); if(row){ u=usersById.get(row.id)||dbRowToUser(row); usersById.set(u.id,u); usersByUsername.set(k,u); } }catch(e){} } return u; },
   byId: async id => { let u=usersById.get(id)||null; if(!u&&SUPABASE_ENABLED){ try{ const row=await dbFindUserById(id); if(row){ u=dbRowToUser(row); usersById.set(u.id,u); } }catch(e){} } return u; },

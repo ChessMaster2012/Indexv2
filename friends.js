@@ -3,8 +3,10 @@
 'use strict';
 const fs = require('fs'), path = require('path');
 const MAX_FRIENDS = 100, MAX_OUT = 40, MAX_BLOCK = 100;
-function init({ app, dataDir, supabase, findByUsername, byId, isBanned, nameOf, badgeOf }) {
-  const FILE = path.join(dataDir, 'friends.json'), TABLE = 'index_library', ROW = 'friends:all';
+function init({ app, dataDir, table, supabase, findByUsername, byId, isBanned, nameOf, badgeOf }) {
+  const FILE = path.join(dataDir, 'friends.json'), TABLE = table || 'index_accounts', ROW = 'sys:friends', zlib = require('zlib');
+  let loaded = false;
+  const pack = o => zlib.gzipSync(Buffer.from(JSON.stringify(o))).toString('base64'), unpack = s => JSON.parse(zlib.gunzipSync(Buffer.from(s, 'base64')).toString('utf8'));
   let db = {}; // uid -> { f:[], i:[], o:[], b:[] }
   const seen = new Map(), rate = new Map(), codes = new Map(); let timer = null;
   const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', crypto = require('crypto');
@@ -21,17 +23,20 @@ function init({ app, dataDir, supabase, findByUsername, byId, isBanned, nameOf, 
   function saveFile() { try { if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(FILE + '.tmp', JSON.stringify(db)); fs.renameSync(FILE + '.tmp', FILE); } catch (e) { console.error('friends: save failed:', e.message); } }
   async function flush() {
     timer = null; saveFile(); if (!supabase || !supabase.enabled) return;
-    try { await supabase.request(`${TABLE}?on_conflict=id`, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: ROW, data: { fr: 1, db } }]) }); }
+    if (!loaded) { timer = setTimeout(flush, 5000); return; } // never overwrite the saved copy before it has been read
+    try { await supabase.request(`${TABLE}?on_conflict=id`, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: ROW, method: 'system', account_data_blob: pack(db), updated_at: new Date().toISOString() }]) }); }
     catch (e) { console.error('friends: supabase mirror failed:', e.message); timer = setTimeout(flush, 30000); }
   }
   const mark = () => { if (!timer) timer = setTimeout(flush, 3000); };
-  (async function load() {
+  async function load() {
     try { if (fs.existsSync(FILE)) { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); if (j && typeof j === 'object') { db = j; reindex(); } } } catch (e) { console.error('friends: load failed:', e.message); }
     if (supabase && supabase.enabled) {
-      try { const rows = await supabase.request(`${TABLE}?select=id,data&id=eq.${ROW}&limit=1`); const d = rows && rows[0] && rows[0].data && rows[0].data.db; if (d && typeof d === 'object') { Object.keys(d).forEach(k => { if (!db[k]) db[k] = d[k]; }); reindex(); } }
-      catch (e) { console.error('friends: supabase load skipped:', e.message); }
+      try { const rows = await supabase.request(`${TABLE}?select=id,account_data_blob&id=eq.${encodeURIComponent(ROW)}&limit=1`); const d = rows && rows[0] && rows[0].account_data_blob ? unpack(rows[0].account_data_blob) : null; if (d && typeof d === 'object') { Object.keys(d).forEach(k => { db[k] = d[k]; }); reindex(); loaded = true; } else loaded = true; }
+      catch (e) { console.error('friends: supabase load failed, will retry:', e.message); setTimeout(load, 15000); return; }
     }
-  })();
+    loaded = true;
+  }
+  load();
   const person = async id => { const u = await byId(id); if (!u || (isBanned && isBanned(id))) return null; return { id, name: nameOf(u), badge: badgeOf ? badgeOf(u) : '' }; };
   const list = async ids => (await Promise.all(ids.map(person))).filter(Boolean);
   function limited(uid, n) { const now = Date.now(), r = (rate.get(uid) || []).filter(t => now - t < 60000); if (r.length >= n) { rate.set(uid, r); return true; } r.push(now); rate.set(uid, r); return false; }
