@@ -181,10 +181,52 @@ function init({ app, dataDir, publicBaseUrl, supabase, visionRead }) {
       late: !!s.late, missing: !!s.missing, excused: !!s.excused, locked: !!a.locked_for_user, url: safeUrl(a.html_url, host), desc: strip(a.description).slice(0, 700) };
   }
 
+  /* ---------- calendar-feed connection (no token, no API key): the student's own Canvas "Calendar Feed" .ics link ---------- */
+  function parseIcs(text, host) {
+    const lines = String(text).replace(/\r/g, '').replace(/\n[ \t]/g, '').split('\n'); const evs = []; let cur = null;
+    const unesc = v => String(v || '').replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1');
+    for (const ln of lines) {
+      if (ln === 'BEGIN:VEVENT') { cur = {}; continue; }
+      if (ln === 'END:VEVENT') { if (cur) evs.push(cur); cur = null; continue; }
+      if (!cur) continue; const i = ln.indexOf(':'); if (i < 1) continue; const key = ln.slice(0, i), val = ln.slice(i + 1), name = key.split(';')[0].toUpperCase();
+      if (name === 'DTSTART') cur.start = { v: val, dateOnly: /VALUE=DATE(?!-)/i.test(key) || /^\d{8}$/.test(val) }; else cur[name.toLowerCase()] = unesc(val);
+    }
+    const iso = d => { if (!d) return null; const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z?)?$/.exec(d.v); if (!m) return null;
+      if (!m[4] || d.dateOnly) return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 23 + 5, 59)).toISOString(); return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])).toISOString(); };
+    const courses = new Map(), assignments = [];
+    for (const e of evs) {
+      const m = /^event-assignment-(\d+)/.exec(e.uid || ''); if (!m) continue; // only assignments, not calendar events
+      const sm = /^([\s\S]*?)\s*\[([^\[\]]+)\]\s*$/.exec(e.summary || ''); const title = (sm ? sm[1] : e.summary || 'Assignment').trim(), cname = (sm ? sm[2] : 'Canvas').trim();
+      if (!courses.has(cname)) courses.set(cname, { id: 'f' + crypto.createHash('sha1').update(cname).digest('hex').slice(0, 10), name: cname.slice(0, 120), code: '', term: '', score: null, grade: null, teacher: '' });
+      const c = courses.get(cname);
+      assignments.push({ id: m[1], cid: c.id, course: c.name, name: title.slice(0, 160), due: iso(e.start), points: null, types: [], submitted: false, graded: false, score: null, late: false, missing: false, excused: false, locked: false, url: safeUrl(e.url, host), desc: strip(e.description).slice(0, 700) });
+    }
+    return { courses: Array.from(courses.values()).slice(0, MAX_COURSES), assignments: assignments.slice(0, 1500) };
+  }
+  async function fetchFeed(rec) {
+    const url = dec(rec.enc); const r = await cfetch(rec.host, url, { headers: { Accept: 'text/calendar' }, timeout: 20000 });
+    if (r.status === 401 || r.status === 403 || r.status === 404) throw authErr('Your Canvas calendar link stopped working. Copy a fresh link from Canvas and connect again.');
+    if (!r.ok) throw httpErr(502, 'Canvas did not answer (HTTP ' + r.status + ').');
+    const txt = await r.text(); if (txt.length > 8e6) throw httpErr(400, 'That calendar is too large.');
+    if (!/BEGIN:VCALENDAR/.test(txt)) throw httpErr(400, 'That link did not return a Canvas calendar.');
+    return parseIcs(txt, rec.host);
+  }
   /* ---------- middleware ---------- */
   const needUser = (req, res, next) => req.user ? next() : res.status(401).json({ ok: false, error: 'Sign in to Index first.' });
   const fail = (res, e) => res.status(e.status || 500).json({ ok: false, error: e.status ? e.message : 'Canvas request failed.' });
   const publicRec = r => r ? { host: r.host, kind: r.kind, name: r.name || '', connectedAt: r.connectedAt, lastSync: r.lastSync || 0 } : null;
+
+  app.post('/api/canvas/feed', needUser, async (req, res) => {
+    try {
+      let u; try { u = new URL(String((req.body && req.body.url) || '').trim().replace(/^webcal:/i, 'https:')); } catch (e) { return res.status(400).json({ ok: false, error: 'Paste the whole calendar feed link from Canvas.' }); }
+      const host = cleanHost(u.hostname);
+      if (u.protocol !== 'https:' || !host || u.port || u.username || !/^\/feeds\/calendars\/[A-Za-z0-9_\-]{8,200}\.ics$/.test(u.pathname)) return res.status(400).json({ ok: false, error: 'That does not look like a Canvas calendar feed link. It should look like https://yourschool.instructure.com/feeds/calendars/user_….ics' });
+      const clean = 'https://' + host + u.pathname, rec = { host, kind: 'ics', enc: enc(clean), refresh: '', expiresAt: 0, name: '', connectedAt: Date.now(), lastSync: 0 };
+      const d = await fetchFeed(rec); if (!d.assignments.length && !d.courses.length) throw httpErr(400, 'Connected, but no assignments were found in that calendar yet.');
+      await putRec(req.user.id, rec); syncCache.delete(req.user.id);
+      res.json({ ok: true, connection: publicRec(rec) });
+    } catch (e) { if (!e.status) { console.error('Canvas feed connect:', e.message); return res.status(400).json({ ok: false, error: 'Could not reach that Canvas address. Check the link and try again.' }); } fail(res, e); }
+  });
 
   app.get('/api/canvas/status', needUser, async (req, res) => {
     const host = cleanHost(req.query.host);
@@ -257,6 +299,12 @@ function init({ app, dataDir, publicBaseUrl, supabase, visionRead }) {
     if (!rec) return res.status(404).json({ ok: false, error: 'Canvas is not connected.' });
     const cached = syncCache.get(uid);
     if (cached && Date.now() - cached.at < (req.query.force ? 15000 : SYNC_TTL_MS)) return res.json(Object.assign({ ok: true, cached: true }, cached.data));
+    if (rec.kind === 'ics') {
+      try {
+        const d = await fetchFeed(rec); const data = { host: rec.host, name: rec.name, feed: true, courses: d.courses, assignments: d.assignments, announcements: [], partial: [], syncedAt: Date.now() };
+        syncCache.set(uid, { at: Date.now(), data }); rec.lastSync = Date.now(); save(); return res.json(Object.assign({ ok: true }, data));
+      } catch (e) { if (e.canvasAuth) await delRec(uid); console.error('Canvas feed error:', e.message); return fail(res, e); }
+    }
     try {
       const rawCourses = await getJson(uid, '/api/v1/courses?enrollment_state=active&enrollment_type=student&include[]=term&include[]=total_scores&include[]=teachers&per_page=50', 2);
       // Only the classes on the student's own Canvas dashboard (not old/finished ones)
@@ -447,6 +495,7 @@ function init({ app, dataDir, publicBaseUrl, supabase, visionRead }) {
     if (!/^\d{1,20}$/.test(cid) || !/^\d{1,20}$/.test(id)) return res.status(400).json({ ok: false, error: 'Bad assignment.' });
     try {
       const rec = await getRec(uid); if (!rec) return res.status(404).json({ ok: false, error: 'Canvas is not connected.' });
+      if (rec.kind === 'ics') return res.status(400).json({ ok: false, error: 'Full assignment details need the full Canvas connection. A calendar link only shows names and due dates.' });
       const a = await getJson(uid, `/api/v1/courses/${cid}/assignments/${id}`, 1);
       if (!a || Array.isArray(a)) return res.status(404).json({ ok: false, error: 'Assignment not found.' });
       const html = String(a.description || '');

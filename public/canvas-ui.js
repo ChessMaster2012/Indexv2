@@ -52,14 +52,18 @@ function render(){
   if(!CV.status){ root.innerHTML=head+'<div class="cv-card cv-load"><span class="spinner"></span> Checking your Canvas connection…</div>'; return; }
   if(!CV.status.connection){ root.innerHTML=head+connectHtml(); wireConnect(); return; }
   if(!CV.data){ root.innerHTML=head+connectedBar()+(CV.loading?'<div class="cv-card cv-load"><span class="spinner"></span> Syncing from Canvas…</div>':'<div class="cv-card">'+esc(CV.msg||'No data yet.')+' <button class="btn btn-primary btn-sm" data-cv="sync">Try again</button></div>'); return; }
-  root.innerHTML=head+connectedBar()+tabsHtml();
+  root.innerHTML=head+connectedBar()+(CV.data.feed?'<div class="cv-note">Connected with a calendar link, so you see class names and due dates only. Grades, points and full instructions need the full Canvas connection.</div>':'')+tabsHtml();
 }
 
 /* ---------- connect ---------- */
 function connectHtml(){
   var host=CV.host||safe(function(){ return localStorage.getItem('index-canvas-host'); },'')||'';
   var oa=CV.status.oauthConfigured, hostOk=!!cleanHost(host), can=oa&&hostOk&&CV.oauthHost!==false;
-  return '<div class="cv-card cv-connect"><div class="cv-conn-l"><h3>Connect your school Canvas</h3>'+
+  var feed='<div class="cv-card cv-feed"><h3>Easiest: use your Canvas calendar link</h3><p>No token or sign-in needed. Index will see only your <b>class names and assignments with due dates</b>.</p>'+
+    '<ol class="cv-steps"><li>In Canvas, open <b>Calendar</b>.</li><li>Click <b>Calendar Feed</b> (bottom right) and copy the link.</li><li>Paste it here.</li></ol>'+
+    '<input id="cv-feed" class="cv-in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://yourschool.instructure.com/feeds/calendars/user_….ics"><button class="btn btn-primary" data-cv="feed">Connect with calendar link</button><div id="cv-feed-msg" class="cv-msg" role="status"></div>'+
+    '<p class="cv-hint">Treat this link like a password: anyone with it can see your due dates. Disconnect any time and Index deletes it. In Canvas you can reset it by clicking Calendar Feed again.</p></div>';
+  return feed+'<div class="cv-card cv-connect"><div class="cv-conn-l"><h3>Or connect your school Canvas fully</h3>'+
     '<p>Index reads your <b>classes, assignments, due dates and grades</b> (read-only) so the AI can help you plan. Your Canvas password is never shared with Index.</p>'+
     '<label class="cv-lab" for="cv-host">Your school\'s Canvas address</label><input id="cv-host" class="cv-in" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="myschool.instructure.com" value="'+esc(host)+'">'+
     '<button class="cv-signin" data-cv="oauth" '+(can?'':'disabled')+'>'+BRAND(20)+'<span>Sign in with Canvas</span></button>'+
@@ -301,6 +305,11 @@ document.addEventListener('click',function(e){
     if(!h){ if(msg) msg.textContent='Enter your school\'s Canvas address first.'; return; } if(!t){ if(msg) msg.textContent='Paste your access token.'; return; }
     b.disabled=true; if(msg) msg.textContent='Connecting…';
     api('/api/canvas/token',{method:'POST',body:{host:h,token:t}}).then(function(j){ b.disabled=false; if(j.ok){ safe(function(){ localStorage.setItem('index-canvas-host',h); },0); CV.status.connection=j.connection; $('cv-token').value=''; toast('Canvas connected '); load(true); } else if(msg) msg.textContent=j.error||'Could not connect.'; });
+  }
+  else if(a==='feed'){
+    var fu=(($('cv-feed')||{}).value||'').trim(), fm=$('cv-feed-msg'); if(!fu){ if(fm) fm.textContent='Paste your calendar feed link first.'; return; }
+    b.disabled=true; if(fm) fm.textContent='Connecting…';
+    api('/api/canvas/feed',{method:'POST',body:{url:fu}}).then(function(j){ b.disabled=false; if(j.ok){ CV.status.connection=j.connection; $('cv-feed').value=''; toast('Canvas calendar connected'); load(true); } else if(fm) fm.textContent=j.error||'Could not connect.'; });
   }
   else if(a==='sync') load(true);
   else if(a==='gdisc'){ if(confirm('Disconnect Google Drive? Index will delete its saved access.')) api('/api/canvas/google/disconnect',{method:'POST',body:{}}).then(function(){ CV.status.drive.connected=false; CV.status.drive.email=''; render(); toast('Google Drive disconnected.'); }); }
