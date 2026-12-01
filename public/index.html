@@ -8146,7 +8146,7 @@ function battle(g){
   var m=COMMANDER_MAPS_FINAL.find(function(v){return v.id===g.mapId;})||COMMANDER_MAPS_FINAL[0];
   var p;try{p=profile();}catch(e){p={coins:0};}
   var active;try{active=activeHtml(g);}catch(e){active='<div class="commander-auth-empty">No Indexlings deployed yet.</div>';}
-  var roster;try{roster=rosterHtml(g);}catch(e){console.error('Commander roster renderer failed:',e);roster=commanderSafeRosterHtml(g);}
+  var roster;roster=commanderSafeRosterHtml(g);
   return '<div class="commander-authoritative-root commander-auth-battle"><aside class="commander-auth-side-left"><div class="commander-auth-title">Troops Deployed</div><div class="commander-auth-wallet"><div><b>'+indexCoinIconSvg(16)+' '+Math.floor(Number(p.coins)||0)+'</b><span>Persistent Coins</span></div><div><b>♥ '+Math.max(0,g.base)+'</b><span>Base</span></div></div><div class="commander-auth-active">'+active+'</div></aside><main class="commander-auth-world"><canvas id="commander-auth-canvas" class="commander-auth-canvas"></canvas><div id="commander-auth-unit-layer" class="commander-auth-unit-layer"></div><div class="commander-auth-map-label"><b>'+esc(m.name)+'</b><span>'+esc(m.difficulty)+' · '+(window.__cmdWL?__cmdWL(g.wave):'Round '+Math.max(1,g.wave))+'</span></div><div id="commander-live-hud" style="position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:25;padding:9px 14px;border-radius:999px;background:rgba(5,16,29,.82);border:1px solid rgba(140,220,255,.24);color:#e9fbff;font:900 10px/1 system-ui;letter-spacing:.04em;box-shadow:0 10px 28px rgba(0,0,0,.22);pointer-events:none;">ROUND 1 · ENEMIES 0 · REMAINING 0 · BASE 100</div><div class="commander-auth-ghost-label">'+(g.selectedTroop?'Hover the map to preview '+esc(tdef(g.selectedTroop).name)+' · green = place · red = blocked':'Select an Indexling to deploy')+'</div></main><aside class="commander-auth-side-right"><div class="commander-auth-title">Indexling Arsenal</div><div class="commander-auth-budget">'+indexCoinIconSvg(16)+' Deployment budget: <b>'+Math.floor(g.waveCoins||0)+'</b> · Persistent coins: <b>'+Math.floor(p.coins||0)+'</b></div><div class="commander-auth-round">'+(window.__cmdWL?__cmdWL(g.wave):'Round '+Math.max(1,g.wave))+' · '+(g.running?'WAVE IN PROGRESS':'READY TO DEPLOY')+'</div>'+roster+'<button type="button" id="commander-auth-start-wave" class="commander-auth-start" data-commander-start-wave="true" '+(g.running?'disabled':'')+'>▶ Start Wave</button><button class="commander-auth-change" onclick="return window.__commanderChangeMapFinal(event)">Change Map</button><button class="commander-auth-change" onclick="return window.__commanderChangeTopicFinal(event)">Change AP Topic</button></aside></div>';
 }
 function renderBattle(g){
@@ -9439,7 +9439,7 @@ setInterval(function(){
 <script src="/commander-runtime-v16.js?v=2"></script>
 <script src="/commander-runtime-v17.js?v=2"></script>
 <script src="/commander-runtime-v18.js?v=2"></script>
-<script src="/commander-gate.js?v=99"></script>
+<script src="/commander-gate.js?v=100"></script>
 
 
 

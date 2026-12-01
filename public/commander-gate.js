@@ -82,6 +82,12 @@ function tick(){
   if(!document.querySelector('.commander-auth-gate,.commander-gate-v8,.commander-gate-v4,.commander-v8-root')&&!document.getElementById('games-stage')) return;
   openGate(g);
 }
+/* Say why Start Wave seems to do nothing: you need at least one deployed Indexling. */
+document.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest&&e.target.closest('#commander-pack-v4-start,#commander-auth-start-wave,.commander-auth-start,.commander-v6-start-wave');
+  if(!b) return; var g=G(); if(!g||g.active!=='commander'||g.running||g.finished||g.questionGateOpen) return;
+  if(!(g.towers&&g.towers.length)) toast('Place at least one Indexling on the map first, then start the wave.');
+},true);
 setInterval(tick,120);
 document.documentElement.classList.add('cg-on');
 var st=document.createElement('style');
