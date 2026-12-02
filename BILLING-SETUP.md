@@ -14,14 +14,14 @@ Diamond is displayed as BEST VALUE in the Index membership UI.
 Index does not collect or store card numbers. Paid checkout is created server-side and redirects customers to Stripe Checkout. Stripe handles payment details and recurring billing.
 
 Webhook endpoint:
-  https://indexv2.jzld.onrender.com/api/billing/webhook
+  https://indexv2-jzld.onrender.com/api/billing/webhook
 
 Webhook requests are accepted only when Stripe's signature is valid.
 
 ## Render environment variables
 
 Add these variables to the Render service environment:
-  PUBLIC_BASE_URL=https://indexv2.jzld.onrender.com
+  PUBLIC_BASE_URL=https://indexv2-jzld.onrender.com
   STRIPE_SECRET_KEY=...
   STRIPE_WEBHOOK_SECRET=...
   STRIPE_GOLD_PRICE_ID=...
